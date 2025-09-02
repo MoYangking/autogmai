@@ -1,0 +1,187 @@
+name: Run Glama Register (Docker)
+
+on:
+  # 手动触发
+  workflow_dispatch:
+    inputs:
+      name:
+        description: '用户名（可选，留空将自动生成）'
+        required: false
+        type: string
+      email:
+        description: '邮箱地址（可选，留空将自动生成）'
+        required: false
+        type: string
+      count:
+        description: '注册账号数量'
+        required: false
+        type: number
+        default: 1
+
+jobs:
+  register-docker:
+    runs-on: ubuntu-latest
+    
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+    
+    - name: Set up Docker Buildx
+      uses: docker/setup-buildx-action@v3
+    
+    - name: Build Docker image
+      uses: docker/build-push-action@v5
+      with:
+        context: .
+        push: false
+        load: true
+        tags: glama-register:latest
+        cache-from: type=gha
+        cache-to: type=gha,mode=max
+    
+    - name: Run Glama Register in Docker
+      run: |
+        # 创建目录
+        mkdir -p cookies logs
+        
+        # 创建运行脚本
+        cat > run_batch_register.py << 'EOF'
+        import os
+        import sys
+        import time
+        from faker import Faker
+        from glama_register_enhanced import GlamaRegisterEnhanced
+        
+        # 获取输入参数
+        name = os.environ.get('INPUT_NAME', '').strip()
+        email = os.environ.get('INPUT_EMAIL', '').strip()
+        count = int(os.environ.get('INPUT_COUNT', '1'))
+        
+        fake = Faker()
+        success_count = 0
+        
+        for i in range(count):
+            # 生成账号信息
+            if count > 1 or not name:
+                current_name = fake.name()
+            else:
+                current_name = name
+                
+            if count > 1 or not email:
+                username = fake.user_name()
+                current_email = f"{username}@0d00-0721.top"
+            else:
+                current_email = email
+            
+            print(f"\n{'='*60}")
+            print(f"注册第 {i+1}/{count} 个账户")
+            print(f"名字: {current_name}")
+            print(f"邮箱: {current_email}")
+            print(f"{'='*60}\n")
+            
+            # 创建注册器并执行注册
+            glama_register = GlamaRegisterEnhanced()
+            
+            try:
+                tab, success = glama_register.sign_up(current_name, current_email)
+                
+                if success:
+                    print(f"✅ 第 {i+1} 个账户注册成功!")
+                    success_count += 1
+                else:
+                    print(f"❌ 第 {i+1} 个账户注册失败!")
+                    
+            except Exception as e:
+                print(f"第 {i+1} 个账户注册出错: {e}")
+            finally:
+                glama_register.close()
+            
+            # 如果还有下一个账户，等待一段时间
+            if i < count - 1:
+                print(f"\n等待 10 秒后注册下一个账户...")
+                time.sleep(10)
+        
+        print(f"\n{'='*60}")
+        print(f"注册完成！成功: {success_count}/{count}")
+        print(f"{'='*60}")
+        
+        # 根据成功数量决定退出码
+        if success_count == 0:
+            sys.exit(1)
+        elif success_count < count:
+            sys.exit(2)  # 部分成功
+        else:
+            sys.exit(0)  # 全部成功
+        EOF
+        
+        # 运行 Docker 容器
+        docker run --rm \
+          -e ENABLE_HEADLESS=true \
+          -e INPUT_NAME="${{ inputs.name }}" \
+          -e INPUT_EMAIL="${{ inputs.email }}" \
+          -e INPUT_COUNT="${{ inputs.count }}" \
+          -v $(pwd)/cookies:/app/cookies \
+          -v $(pwd)/logs:/app/logs \
+          -v $(pwd)/run_batch_register.py:/app/run_batch_register.py \
+          glama-register:latest \
+          python run_batch_register.py
+    
+    - name: List generated files
+      if: always()
+      run: |
+        echo "=== Cookies ==="
+        ls -la cookies/ || echo "No cookies directory"
+        echo ""
+        echo "=== Logs ==="
+        ls -la logs/ || echo "No logs directory"
+    
+    - name: Upload cookies
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: glama-cookies-${{ github.run_number }}
+        path: cookies/
+        retention-days: 30
+        if-no-files-found: ignore
+    
+    - name: Upload logs
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: glama-logs-${{ github.run_number }}
+        path: logs/
+        retention-days: 7
+        if-no-files-found: ignore
+
+  # 定时清理旧的 artifacts
+  cleanup:
+    runs-on: ubuntu-latest
+    needs: register-docker
+    if: always()
+    
+    steps:
+    - name: Delete old artifacts
+      uses: actions/github-script@v7
+      with:
+        script: |
+          const days = 7;
+          const ms_per_day = 24 * 60 * 60 * 1000;
+          const now = Date.now();
+          const cutoff = now - days * ms_per_day;
+          
+          const artifacts = await github.rest.actions.listArtifactsForRepo({
+            owner: context.repo.owner,
+            repo: context.repo.repo,
+            per_page: 100
+          });
+          
+          for (const artifact of artifacts.data.artifacts) {
+            if (Date.parse(artifact.created_at) < cutoff) {
+              await github.rest.actions.deleteArtifact({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                artifact_id: artifact.id
+              });
+              console.log(`Deleted ${artifact.name}`);
+            }
+          }

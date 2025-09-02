@@ -1,0 +1,45 @@
+version: '3.8'
+
+services:
+  glama-register:
+    build: .
+    container_name: glama-register-enhanced
+    environment:
+      - ENABLE_HEADLESS=true
+      - PYTHONUNBUFFERED=1
+    volumes:
+      # 挂载 cookies 目录以持久化保存
+      - ./cookies:/app/cookies
+      # 挂载日志目录（如果需要）
+      - ./logs:/app/logs
+    # 如果需要网络代理，取消下面的注释
+    # network_mode: host
+    # 或者使用特定的网络配置
+    # networks:
+    #   - glama-network
+    
+    # 资源限制
+    deploy:
+      resources:
+        limits:
+          cpus: '2'
+          memory: 2G
+        reservations:
+          cpus: '1'
+          memory: 1G
+    
+    # 重启策略
+    restart: unless-stopped
+    
+    # 安全选项
+    security_opt:
+      - no-new-privileges:true
+    
+    # 如果需要交互式运行，使用以下配置
+    # stdin_open: true
+    # tty: true
+
+# 如果需要自定义网络
+# networks:
+#   glama-network:
+#     driver: bridge

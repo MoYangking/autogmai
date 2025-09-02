@@ -1,0 +1,129 @@
+name: Run Glama Register
+
+on:
+  # 手动触发
+  workflow_dispatch:
+    inputs:
+      name:
+        description: '用户名（可选，留空将自动生成）'
+        required: false
+        type: string
+      email:
+        description: '邮箱地址（可选，留空将自动生成）'
+        required: false
+        type: string
+      headless:
+        description: '是否使用无头模式'
+        required: false
+        type: boolean
+        default: true
+
+jobs:
+  register:
+    runs-on: ubuntu-latest
+    
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+    
+    - name: Set up Python
+      uses: actions/setup-python@v4
+      with:
+        python-version: '3.11'
+    
+    - name: Install Chrome
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y wget gnupg
+        wget -q -O - https://dl-ssl.google.com/linux/linux_signing_key.pub | sudo apt-key add -
+        sudo sh -c 'echo "deb [arch=amd64] http://dl.google.com/linux/chrome/deb/ stable main" >> /etc/apt/sources.list.d/google-chrome.list'
+        sudo apt-get update
+        sudo apt-get install -y google-chrome-stable
+        
+        # 安装中文字体
+        sudo apt-get install -y fonts-noto-cjk
+        
+        # 验证 Chrome 安装
+        google-chrome --version
+    
+    - name: Cache pip packages
+      uses: actions/cache@v3
+      with:
+        path: ~/.cache/pip
+        key: ${{ runner.os }}-pip-${{ hashFiles('requirements.txt') }}
+        restore-keys: |
+          ${{ runner.os }}-pip-
+    
+    - name: Install Python dependencies
+      run: |
+        python -m pip install --upgrade pip
+        pip install -r requirements.txt
+    
+    - name: Run Glama Register
+      env:
+        ENABLE_HEADLESS: ${{ inputs.headless }}
+        INPUT_NAME: ${{ inputs.name }}
+        INPUT_EMAIL: ${{ inputs.email }}
+      run: |
+        # 创建一个包装脚本来处理输入参数
+        cat > run_register.py << 'EOF'
+        import os
+        import sys
+        from faker import Faker
+        from glama_register_enhanced import GlamaRegisterEnhanced
+        
+        # 获取输入参数
+        name = os.environ.get('INPUT_NAME', '').strip()
+        email = os.environ.get('INPUT_EMAIL', '').strip()
+        
+        # 如果没有提供，则自动生成
+        if not name or not email:
+            fake = Faker()
+            if not name:
+                name = fake.name()
+            if not email:
+                username = fake.user_name()
+                email = f"{username}@0d00-0721.top"
+        
+        print(f"开始注册 Glama.ai 账户")
+        print(f"名字: {name}")
+        print(f"邮箱: {email}")
+        print("-" * 50)
+        
+        # 创建注册器并执行注册
+        glama_register = GlamaRegisterEnhanced()
+        
+        try:
+            tab, success = glama_register.sign_up(name, email)
+            
+            if success:
+                print("✅ Glama.ai 注册成功!")
+                sys.exit(0)
+            else:
+                print("❌ Glama.ai 注册失败!")
+                sys.exit(1)
+        except Exception as e:
+            print(f"注册过程中出错: {e}")
+            sys.exit(1)
+        finally:
+            glama_register.close()
+        EOF
+        
+        python run_register.py
+    
+    - name: Upload cookies
+      if: success()
+      uses: actions/upload-artifact@v4
+      with:
+        name: glama-cookies
+        path: cookies/
+        retention-days: 7
+    
+    - name: Upload logs
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: glama-logs
+        path: logs/
+        retention-days: 7
+        if-no-files-found: ignore
