@@ -69,17 +69,17 @@ class GlamaRegisterEnhanced:
         # Linux环境下的特殊配置（GitHub Actions, Docker等）
         if 'linux' in current_platform:
             # 必需的Linux参数
-            options.add_argument('--no-sandbox')  # 禁用沙箱模式
-            options.add_argument('--disable-dev-shm-usage')  # 解决共享内存不足的问题
-            options.add_argument('--disable-gpu')  # 禁用GPU加速
-            options.add_argument('--disable-software-rasterizer')
-            options.add_argument('--disable-setuid-sandbox')
+            options.set_argument('--no-sandbox')  # 禁用沙箱模式
+            options.set_argument('--disable-dev-shm-usage')  # 解决共享内存不足的问题
+            options.set_argument('--disable-gpu')  # 禁用GPU加速
+            options.set_argument('--disable-software-rasterizer')
+            options.set_argument('--disable-setuid-sandbox')
             
             # 添加更多稳定性参数
-            options.add_argument('--disable-blink-features=AutomationControlled')
-            options.add_argument('--disable-features=VizDisplayCompositor')
-            options.add_argument('--disable-web-security')
-            options.add_argument('--allow-running-insecure-content')
+            options.set_argument('--disable-blink-features=AutomationControlled')
+            options.set_argument('--disable-features=VizDisplayCompositor')
+            options.set_argument('--disable-web-security')
+            options.set_argument('--allow-running-insecure-content')
             
             if enable_register_log:
                 print(f"[GlamaRegister] Linux环境配置已启用")
@@ -87,10 +87,10 @@ class GlamaRegisterEnhanced:
         # 如果启用无头模式，配置 User-Agent 伪装
         if enable_headless:
             # 使用新的headless模式语法
-            options.add_argument('--headless=new')  # Chrome 109+ 的新无头模式
+            options.set_argument('--headless=new')  # Chrome 109+ 的新无头模式
             
             # 设置窗口大小
-            options.add_argument('--window-size=1920,1080')
+            options.set_argument('--window-size=1920,1080')
             
             # 根据平台设置User-Agent
             if 'linux' in current_platform:
@@ -119,10 +119,10 @@ class GlamaRegisterEnhanced:
                 print(f"[GlamaRegister] 尝试使用更多兼容性参数...")
             
             # 添加更多兼容性参数
-            options.add_argument('--remote-debugging-port=0')  # 自动选择端口
-            options.add_argument('--disable-background-timer-throttling')
-            options.add_argument('--disable-backgrounding-occluded-windows')
-            options.add_argument('--disable-renderer-backgrounding')
+            options.set_argument('--remote-debugging-port=0')  # 自动选择端口
+            options.set_argument('--disable-background-timer-throttling')
+            options.set_argument('--disable-backgrounding-occluded-windows')
+            options.set_argument('--disable-renderer-backgrounding')
             
             # 再次尝试
             return Chromium(options)
@@ -1426,11 +1426,11 @@ def create_enhanced_browser_for_glama():
     # Linux环境下的特殊配置
     if 'linux' in current_platform:
         # 禁用沙箱模式，Docker环境必需
-        options.add_argument('--no-sandbox')
-        options.add_argument('--disable-dev-shm-usage')
-        options.add_argument('--disable-gpu')
-        options.add_argument('--disable-extensions-except=' + turnstile_patch_path if os.path.exists(turnstile_patch_path) else '')
-        options.add_argument('--load-extension=' + turnstile_patch_path if os.path.exists(turnstile_patch_path) else '')
+        options.set_argument('--no-sandbox')
+        options.set_argument('--disable-dev-shm-usage')
+        options.set_argument('--disable-gpu')
+        options.set_argument('--disable-extensions-except=' + turnstile_patch_path if os.path.exists(turnstile_patch_path) else '')
+        options.set_argument('--load-extension=' + turnstile_patch_path if os.path.exists(turnstile_patch_path) else '')
         print(f"[GlamaRegister] Linux环境配置已启用")
 
     # 配置 User-Agent 伪装
