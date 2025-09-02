@@ -1,3 +1,4 @@
+
 import os
 import re
 import sys
@@ -62,27 +63,69 @@ class GlamaRegisterEnhanced:
         else:
             print(f"[GlamaRegister] 警告: turnstilePatch 扩展未找到: {turnstile_patch_path}")
 
+        # 检测运行平台
+        current_platform = platform().lower()
+        
+        # Linux环境下的特殊配置（GitHub Actions, Docker等）
+        if 'linux' in current_platform:
+            # 必需的Linux参数
+            options.add_argument('--no-sandbox')  # 禁用沙箱模式
+            options.add_argument('--disable-dev-shm-usage')  # 解决共享内存不足的问题
+            options.add_argument('--disable-gpu')  # 禁用GPU加速
+            options.add_argument('--disable-software-rasterizer')
+            options.add_argument('--disable-setuid-sandbox')
+            
+            # 添加更多稳定性参数
+            options.add_argument('--disable-blink-features=AutomationControlled')
+            options.add_argument('--disable-features=VizDisplayCompositor')
+            options.add_argument('--disable-web-security')
+            options.add_argument('--allow-running-insecure-content')
+            
+            if enable_register_log:
+                print(f"[GlamaRegister] Linux环境配置已启用")
+
         # 如果启用无头模式，配置 User-Agent 伪装
         if enable_headless:
-            if platform() == "linux" or platform() == "linux2":
+            # 使用新的headless模式语法
+            options.add_argument('--headless=new')  # Chrome 109+ 的新无头模式
+            
+            # 设置窗口大小
+            options.add_argument('--window-size=1920,1080')
+            
+            # 根据平台设置User-Agent
+            if 'linux' in current_platform:
                 platformIdentifier = "X11; Linux x86_64"
             elif platform() == "darwin":
                 platformIdentifier = "Macintosh; Intel Mac OS X 10_15_7"
             elif platform() == "win32":
                 platformIdentifier = "Windows NT 10.0; Win64; x64"
             else:
-                platformIdentifier = "Windows NT 10.0; Win64; x64"  # 默认值
+                platformIdentifier = "X11; Linux x86_64"  # 默认值
 
             # 请根据您的 Chrome 版本调整
             chrome_version = "130.0.0.0"
             user_agent = f"Mozilla/5.0 ({platformIdentifier}) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/{chrome_version} Safari/537.36"
             options.set_user_agent(user_agent)
-            options.headless()
 
             if enable_register_log:
                 print(f"[GlamaRegister] 无头模式已启用，User-Agent: {user_agent}")
 
-        return Chromium(options)
+        # 尝试创建浏览器实例，如果失败则添加更多参数
+        try:
+            return Chromium(options)
+        except Exception as e:
+            if enable_register_log:
+                print(f"[GlamaRegister] 首次创建浏览器失败: {e}")
+                print(f"[GlamaRegister] 尝试使用更多兼容性参数...")
+            
+            # 添加更多兼容性参数
+            options.add_argument('--remote-debugging-port=0')  # 自动选择端口
+            options.add_argument('--disable-background-timer-throttling')
+            options.add_argument('--disable-backgrounding-occluded-windows')
+            options.add_argument('--disable-renderer-backgrounding')
+            
+            # 再次尝试
+            return Chromium(options)
 
     def sign_up(self, name, email):
         """
