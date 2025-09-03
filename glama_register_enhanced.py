@@ -163,28 +163,53 @@ class GlamaRegisterEnhanced:
         if not self._input_field(email_input, email, "邮箱"):
             return tab, False
 
-        # 检查提交按钮状态
-        if submit_button and submit_button.attr("disabled"):
+        # 检查提交按钮状态并等待其变为可用
+        # 注意：disabled 属性的存在本身就表示禁用，不管值是什么
+        if submit_button and submit_button.attr("disabled") is not None:
             # 只有当按钮被禁用时才处理 Turnstile 验证
             if enable_register_log:
-                print(f"[GlamaRegister][{self.thread_id}] 检测到提交按钮被禁用，开始处理人机验证")
+                print(f"[GlamaRegister][{self.thread_id}] 检测到提交按钮被禁用（disabled={submit_button.attr('disabled')}），开始处理人机验证")
             self._enhanced_turnstile_handler(tab)
-            # 重新获取提交按钮，因为页面可能已更新
-            submit_button = self._find_submit_button(tab)
+            
+            # 等待按钮状态变化
+            if enable_register_log:
+                print(f"[GlamaRegister][{self.thread_id}] 等待提交按钮变为可用状态...")
+            
+            # 最多等待10秒，检查按钮是否变为可用
+            button_enabled = False
+            for i in range(20):  # 20次 * 0.5秒 = 10秒
+                # 重新获取提交按钮
+                submit_button = self._find_submit_button(tab)
+                if submit_button and submit_button.attr("disabled") is None:
+                    button_enabled = True
+                    if enable_register_log:
+                        print(f"[GlamaRegister][{self.thread_id}] ✅ 提交按钮已变为可用状态！(disabled属性已移除)")
+                    break
+                if enable_register_log and i % 4 == 0:  # 每2秒输出一次状态
+                    print(f"[GlamaRegister][{self.thread_id}] 等待中... 按钮状态: disabled={submit_button.attr('disabled')}")
+                time.sleep(0.5)
+            
+            if not button_enabled:
+                print(f"[GlamaRegister][{self.thread_id}] ❌ 等待超时，提交按钮仍然被禁用")
+                return tab, False
         else:
             if enable_register_log:
-                print(f"[GlamaRegister][{self.thread_id}] 提交按钮可用，跳过人机验证")
+                print(f"[GlamaRegister][{self.thread_id}] 提交按钮已经可用，跳过人机验证")
 
-        # 点击提交按钮
-        if self._click_button(submit_button):
-            # 等待页面跳转并处理OTP验证
-            if self._handle_otp_verification(tab, email):
-                # 保存cookie
-                self._save_cookies(tab, email)
-                return tab, True
+        # 只有当按钮可用时才点击（disabled属性不存在）
+        if submit_button and submit_button.attr("disabled") is None:
+            if self._click_button(submit_button):
+                # 等待页面跳转并处理OTP验证
+                if self._handle_otp_verification(tab, email):
+                    # 保存cookie
+                    self._save_cookies(tab, email)
+                    return tab, True
+                else:
+                    return tab, False
             else:
                 return tab, False
         else:
+            print(f"[GlamaRegister][{self.thread_id}] ❌ 提交按钮不可用，无法继续")
             return tab, False
 
     def _find_all_elements(self, tab):
@@ -308,17 +333,26 @@ class GlamaRegisterEnhanced:
                 print(f"[GlamaRegister][{self.thread_id}] 按钮元素为空")
                 return False
             
-            # 检查按钮是否可用
-            is_disabled = button.attr("disabled")
-            if is_disabled:
-                print(f"[GlamaRegister][{self.thread_id}] 按钮被禁用")
+            # 再次检查按钮是否可用（双重检查）
+            # 注意：disabled 属性存在就表示禁用，不管值是什么
+            disabled_attr = button.attr("disabled")
+            if disabled_attr is not None:
+                print(f"[GlamaRegister][{self.thread_id}] ❌ 按钮仍然被禁用（disabled={disabled_attr}），无法点击")
                 return False
+            
+            # 获取按钮文本和类名用于日志
+            button_text = button.text.strip() if button.text else "未知"
+            button_class = button.attr("class") if button.attr("class") else "无类名"
+            
+            if enable_register_log:
+                print(f"[GlamaRegister][{self.thread_id}] 准备点击按钮: '{button_text}'")
+                print(f"[GlamaRegister][{self.thread_id}] 按钮类名: {button_class}")
             
             # 点击按钮
             button.click()
             
             if enable_register_log:
-                print(f"[GlamaRegister][{self.thread_id}] 成功点击按钮")
+                print(f"[GlamaRegister][{self.thread_id}] ✅ 成功点击按钮")
             
             # 等待页面响应
             time.sleep(4)
@@ -647,35 +681,115 @@ class GlamaRegisterEnhanced:
 
     def _find_submit_button(self, tab):
         """
-        查找提交按钮
+        查找提交按钮（排除第三方登录按钮）
         """
         try:
             # 查找正确的提交按钮
             submit_button = None
 
-            # 方法1：查找包含 "Sign Up" 文本且没有 SVG 的按钮
+            # 查找所有提交按钮
             buttons = tab.eles("xpath=//button[@type='submit']")
-            for button in buttons:
+            
+            if enable_register_log:
+                print(f"[GlamaRegister][{self.thread_id}] 找到 {len(buttons)} 个提交按钮")
+            
+            # 收集所有候选按钮
+            candidates = []
+            
+            for i, button in enumerate(buttons):
                 try:
-                    button_text = button.text.strip()
+                    button_text = button.text.strip() if button.text else ""
                     has_svg = button.ele("tag:svg") is not None
-
-                    if "Sign Up" in button_text and not has_svg:
-                        submit_button = button
-                        break
-                except:
+                    button_class = button.attr("class") if button.attr("class") else ""
+                    button_title = button.attr("title") if button.attr("title") else ""
+                    is_disabled = button.attr("disabled") is not None
+                    
+                    # 检查SVG的类型（如果有）
+                    svg_name = None
+                    if has_svg:
+                        svg = button.ele("tag:svg")
+                        if svg:
+                            svg_name = svg.attr("name")
+                    
+                    if enable_register_log:
+                        print(f"[GlamaRegister][{self.thread_id}] 按钮{i+1}: 文本='{button_text}', 包含SVG={has_svg}, SVG名称={svg_name}, disabled={is_disabled}, title='{button_title}'")
+                    
+                    # 第三方登录按钮通常有特定的SVG名称
+                    third_party_svgs = ['google', 'github', 'discord', 'facebook', 'twitter', 'apple']
+                    is_third_party = svg_name and svg_name.lower() in third_party_svgs
+                    
+                    # 第三方登录按钮通常有特定的类名
+                    third_party_class_indicators = ['zlTvE', 'oauth', 'social']
+                    has_third_party_class = any(indicator in button_class for indicator in third_party_class_indicators)
+                    
+                    if is_third_party or has_third_party_class:
+                        if enable_register_log:
+                            print(f"[GlamaRegister][{self.thread_id}] 跳过按钮{i+1}：第三方登录按钮（SVG: {svg_name}）")
+                        continue
+                    
+                    # 查找包含 "Sign Up" 文本的按钮
+                    if "Sign Up" in button_text:
+                        candidates.append({
+                            'button': button,
+                            'index': i + 1,
+                            'has_svg': has_svg,
+                            'disabled': is_disabled,
+                            'text': button_text
+                        })
+                        if enable_register_log:
+                            print(f"[GlamaRegister][{self.thread_id}] 候选按钮{i+1}: Sign Up按钮")
+                    
+                except Exception as e:
+                    if enable_register_log:
+                        print(f"[GlamaRegister][{self.thread_id}] 检查按钮{i+1}时出错: {e}")
                     continue
 
-            # 方法2：使用按钮的 disabled 属性判断
+            # 从候选按钮中选择最合适的
+            if candidates:
+                # 优先选择没有SVG的按钮
+                no_svg_candidates = [c for c in candidates if not c['has_svg']]
+                if no_svg_candidates:
+                    submit_button = no_svg_candidates[0]['button']
+                    if enable_register_log:
+                        print(f"[GlamaRegister][{self.thread_id}] ✅ 选择了没有SVG的Sign Up按钮（按钮{no_svg_candidates[0]['index']}）")
+                else:
+                    # 如果所有候选按钮都有SVG，选择第一个
+                    submit_button = candidates[0]['button']
+                    if enable_register_log:
+                        print(f"[GlamaRegister][{self.thread_id}] ✅ 选择了第一个Sign Up按钮（按钮{candidates[0]['index']}）")
+
+            # 方法2：如果没找到带 "Sign Up" 文本的按钮，查找没有第三方特征的按钮
             if not submit_button:
-                all_buttons = tab.eles("xpath=//button[@type='submit']")
-                for button in all_buttons:
+                if enable_register_log:
+                    print(f"[GlamaRegister][{self.thread_id}] 使用备用方法查找按钮")
+                
+                for i, button in enumerate(buttons):
                     try:
-                        if not button.ele("tag:svg"):
+                        button_class = button.attr("class") if button.attr("class") else ""
+                        
+                        # 检查是否有第三方登录的特征
+                        svg = button.ele("tag:svg")
+                        svg_name = svg.attr("name") if svg else None
+                        
+                        third_party_svgs = ['google', 'github', 'discord', 'facebook', 'twitter', 'apple']
+                        is_third_party = svg_name and svg_name.lower() in third_party_svgs
+                        
+                        third_party_class_indicators = ['zlTvE', 'oauth', 'social']
+                        has_third_party_class = any(indicator in button_class for indicator in third_party_class_indicators)
+                        
+                        if not is_third_party and not has_third_party_class:
                             submit_button = button
+                            if enable_register_log:
+                                print(f"[GlamaRegister][{self.thread_id}] ✅ 通过备用方法找到提交按钮（按钮{i+1}）")
                             break
                     except:
                         continue
+
+            if submit_button and enable_register_log:
+                disabled_status = "是" if submit_button.attr("disabled") is not None else "否"
+                print(f"[GlamaRegister][{self.thread_id}] 最终选定的按钮: 是否禁用={disabled_status}, disabled属性值={submit_button.attr('disabled')}, class={submit_button.attr('class')[:50]}...")
+            elif enable_register_log:
+                print(f"[GlamaRegister][{self.thread_id}] ❌ 未找到合适的提交按钮")
 
             return submit_button
         except Exception as e:
@@ -807,20 +921,14 @@ class GlamaRegisterEnhanced:
                         if enable_register_log:
                             print(f"[GlamaRegister][{self.thread_id}][{retry}] 在双层 shadow DOM 中找到复选框")
 
-                        # 必须获取复选框的精确坐标
-                        checkbox_x, checkbox_y = self._get_checkbox_coordinates_in_shadow(tab, checkbox, iframe)
-                        
-                        if checkbox_x is not None and checkbox_y is not None:
-                            if enable_register_log:
-                                print(f"[GlamaRegister][{self.thread_id}][{retry}] 获取到复选框坐标: ({checkbox_x}, {checkbox_y})")
-                            
-                            # 使用人类化的坐标点击方式点击复选框中心
-                            self.human_like_click_coordinates(tab, checkbox_x, checkbox_y)
-                        else:
-                            if enable_register_log:
-                                print(f"[GlamaRegister][{self.thread_id}][{retry}] 无法获取复选框坐标，使用直接点击")
-                            # 使用复选框直接点击作为备用方案
+                        # 直接点击复选框
+                        try:
                             checkbox.click()
+                            if enable_register_log:
+                                print(f"[GlamaRegister][{self.thread_id}][{retry}] ✅ 成功点击复选框")
+                        except Exception as e:
+                            if enable_register_log:
+                                print(f"[GlamaRegister][{self.thread_id}][{retry}] 点击复选框失败: {e}")
 
                         # 点击后等待验证完成
                         if enable_register_log:
@@ -840,18 +948,14 @@ class GlamaRegisterEnhanced:
                     if enable_register_log:
                         print(f"[GlamaRegister][{self.thread_id}][{retry}] 使用sr方法找到复选框")
 
-                    # 获取复选框的精确坐标 - 使用专门的复选框坐标方法
-                    checkbox_x, checkbox_y = self._get_checkbox_coordinates_in_shadow(tab, checkbox, iframe)
-                    if checkbox_x is not None and checkbox_y is not None:
-                        if enable_register_log:
-                            print(f"[GlamaRegister][{self.thread_id}][{retry}] sr方法获取到复选框坐标: ({checkbox_x}, {checkbox_y})")
-                        # 使用人类化的坐标点击方式
-                        self.human_like_click_coordinates(tab, checkbox_x, checkbox_y)
-                    else:
-                        if enable_register_log:
-                            print(f"[GlamaRegister][{self.thread_id}][{retry}] sr方法无法获取复选框坐标，使用直接点击")
-                        # 如果无法获取坐标，则使用复选框直接点击
+                    # 直接点击复选框
+                    try:
                         checkbox.click()
+                        if enable_register_log:
+                            print(f"[GlamaRegister][{self.thread_id}][{retry}] ✅ 成功点击复选框")
+                    except Exception as e:
+                        if enable_register_log:
+                            print(f"[GlamaRegister][{self.thread_id}][{retry}] 点击复选框失败: {e}")
 
                     # 等待验证完成
                     if enable_register_log:
